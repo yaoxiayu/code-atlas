@@ -1,0 +1,4 @@
+interface:
+  display_name: "Code Atlas · 项目代码地图"
+  short_description: "追踪代码和测试，分析 Git 变更影响，生成交互地图和只读 MCP 快照"
+  default_prompt: "用 $code-atlas 对比本地 Git 基线和当前项目，列出受影响的入口、关联测试和需要复核的业务说明。"
