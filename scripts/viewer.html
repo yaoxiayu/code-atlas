@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>Code Atlas • 代码地图</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#203536;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+header{background:#102f32;color:white;padding:22px 5vw;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+b{font-size:21px;letter-spacing:1px}header span{color:#c2dad5}main{width:90%;max-width:1440px;margin:24px auto}
+section,nav,.bar{display:flex;gap:12px}section{align-items:flex-start}.bar{margin-bottom:16px}
+input,select,button{color:inherit;font:inherit;border-radius:8px;border:1px solid #d7e0dc;background:white;padding:9px 14px}
+button,select{cursor:pointer}button{text-align:left;overflow-wrap:anywhere}button:hover{background:#deefe6}
+input{flex:1;min-width:0}aside{width:38%;min-width:280px}article{flex:1;min-width:0;padding:22px 24px;background:#fff;border-radius:13px;border:1px solid #d7e0dc;position:sticky;top:12px;max-height:85vh;overflow:auto;overflow-wrap:anywhere}
+#items{display:grid;gap:6px;margin:10px 0}#items button{min-width:0}button small{display:block;font-size:12px;opacity:.78}
+button.active{color:white;background:#176254}h2{margin:0;font-size:20px}h3{margin:14px 0 4px;font-size:14px;color:#33736b}
+code{font-size:13px;color:#455e5e;white-space:pre-wrap}article button{font-size:13px;display:block;width:100%;margin:6px 0}
+label,footer,#num{color:#5c716d;font-size:13px}footer{padding:28px 0}nav{align-items:center;justify-content:space-between}nav button{font-size:13px}button:disabled{opacity:.45}
+@media(max-width:760px){section{display:block}aside{width:auto;min-width:0}#items{max-height:31vh;overflow:auto}article{margin-top:12px;max-height:none;position:static}.bar{flex-wrap:wrap}.bar input{width:100%;flex:auto}}
+#highlights{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}#highlights:empty{display:none}#highlights button{font-size:13px;padding:5px 10px;color:#15564f;background:#e5eee8}.step{background:#f5f7f4;margin:8px 0;padding:9px 14px;border-left:3px solid #23705e;border-radius:0 7px 7px 0}.step small{display:block;color:#6c7674}.step button{display:inline-block;width:auto;padding:3px 8px;margin:5px 5px 1px 0}.step:target,.step.chosen{background:#fff1c6}.amber{color:#995816}
+#changes{padding:12px 16px;border:1px solid #dacda7;border-radius:12px;background:#fff8e6;margin-bottom:14px}
+summary{cursor:pointer;color:#6b5122;font-weight:600}#changes div{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px}
+#changes button{font-size:13px}#changes code{overflow-wrap:anywhere}
+.graph{background:#edf3f0;border:1px solid #d4e5de;border-radius:14px;margin:0 0 18px;padding:10px 12px}
+.graph-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.graph-head small{margin-left:auto;color:#556560}.graph-head button,.graph-head select{font-size:13px;padding:5px 10px}
+#diagram{max-height:450px;overflow:auto;overscroll-behavior:contain}
+#diagram svg{display:block;width:100%;min-width:810px;max-width:1120px;margin:0 auto}
+.branch{cursor:pointer}.branch:hover rect,.branch:focus rect{stroke:#24796e;stroke-width:2;fill:#e1f1ea}
+@media(max-width:760px){#diagram{max-height:290px}.graph-head small{margin:0;font-size:12px}}
+</style>
+</head><body>
+<header><b>Code Atlas　/　代码地图　0.3</b><span id="count"></span></header>
+<main><details id="changes" hidden></details><div id="highlights"></div><div class="bar"><input type="search" id="q" placeholder="搜索文件、方法、路由、表名或注释" aria-label="关键词"><select id="kind" aria-label="类型"></select><button id="reset">清空</button><button id="back">返回上一步</button></div>
+<div class="graph"><div class="graph-head"><button id="graphSwitch">收起关系图</button><div id="tools"><select id="edgeMode" aria-label="筛选连线"><option value="all">全部关联</option><option value="calls">仅调用与路由</option><option value="tests">仅直接测试</option><option value="table">仅数据表</option></select> <button id="more" hidden>展开更多</button></div><small>点选两侧节点继续追踪 · 虚线为推断 · 每侧最多显示 40 个</small></div><div id="diagram"></div></div>
+<section><aside><nav><button id="prev">上一页</button><span id="num"></span><button id="next">下一页</button></nav><div id="items"></div></aside>
+<article id="detail"></article></section>
+<footer>离线索引 · 箭头表示静态关联，未解析的动态分发和框架行为需核对原始代码。行号对应生成时的快照。</footer></main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const $=id=>document.getElementById(id),[nodes,edges,relations,stale,changes]=JSON.parse($('data').textContent)
+const labels={class:'类',method:'方法',function:'函数',route:'路由',table:'数据表',test:'测试'}
+const rel={http:'请求',call:'调用',import:'跨文件调用',route:'路由',table:'表引用',factory:'服务分发',helper:'辅助函数'}
+const byId=new Map(nodes.map(n=>[n.id,n])),outgoing=new Map(),incoming=new Map()
+function append(map,key,v){if(!map.has(key))map.set(key,[]);map.get(key).push(v)}
+for(const [s,t,k] of edges){append(outgoing,s,[t,k]);append(incoming,t,[s,k])}
+const indexed=nodes.map(n=>[n,[n.id,n.note,n.review?.summary,...(n.tables||[]),...(n.errors||[])].join(' ').toLowerCase()])
+$('count').textContent=nodes.length+' 个符号 · '+edges.length+' 条关联'
+$('kind').add(new Option('全部类型',''))
+for(const k of new Set(nodes.map(n=>n.kind)))$('kind').add(new Option(labels[k]||k,k))
+const historyStack=[],size=16
+let page=0,active='',items=[]
+function make(tag,s){const e=document.createElement(tag);e.textContent=s;return e}
+function remember(){historyStack.push([$('q').value,$('kind').value,page,active])}
+function hit(n,prefix=''){
+ const b=make('button',prefix+n.name)
+ b.append(make('small',n.file+' · L'+n.line))
+ b.onclick=()=>{remember();focusNode(n)}
+ if(n.id===active)b.className='active'
+ return b
+}
+function focusNode(n){
+ active=n?.id||''
+ graphLimit=5
+ draw()
+ const d=$('detail');d.replaceChildren();d.scrollTop=0
+ $('back').disabled=historyStack.length===0
+ for(const b of $('items').children)b.classList.toggle('active',b.dataset.id===active)
+ if(!n){d.append(make('p','没有找到匹配的符号，请检查搜索词或扫描警告。'));return}
+ d.append(make('label',labels[n.kind]||n.kind),make('h2',n.name),make('code',n.file+' · L'+n.line+'–'+n.end))
+ if(stale.includes(n.id)){let w=make('p','源码已变化，原业务说明需复核。');w.className='amber';d.append(w)}
+ if(n.review){
+  d.append(make('h3','业务说明 · 已匹配源码版本'),make('p',n.review.summary))
+  if(n.review.author)d.append(make('small','整理人　'+n.review.author+'　'+(n.review.saved_at||'').slice(0,10)))
+  const steps=n.review.steps.map((s,i)=>{
+   const row=make('div',(i+1)+'　'+s.label);row.className='step'
+   row.append(make('small',s.file+' · L'+s.line))
+   for (const [branch,target] of Object.entries(s.next||{})){
+    const b=make('button',(branch||'下一步')+' → '+(target+1))
+    b.onclick=()=>{for(const step of steps)step.classList.remove('chosen');steps[target].classList.add('chosen');steps[target].scrollIntoView({block:'nearest'})}
+    row.append(b)
+   }
+   return row
+  })
+  d.append(...steps)
+ }
+ if(n.explanation&&!n.review)d.append(make('p',n.explanation))
+ if(n.errors)d.append(make('code','显式异常　'+n.errors.join('、')))
+ if(n.kind==='table'){
+  const rows=relations.filter(r=>r.src===n.id||r.dst===n.id)
+  d.append(make('h3','表关系 · '+rows.length))
+  for(const r of rows){
+   const other=byId.get(r.src===n.id?r.dst:r.src)
+   const title=(r.evidence==='declared'?'外键':'命名推断')+' · '+byId.get(r.src).name+'.'+r.fields.join(',')+' → '+r.table+'.'+r.target.join(',')
+   if(other){const b=make('button',title);b.onclick=()=>{remember();focusNode(other)};d.append(b)}else d.append(make('small',title))
+  }
+  d.append(make('h3','字段'),make('code',(n.columns||[]).map(c=>c.name+' '+c.type).join('  ·  ')))
+ }
+ const tests=(incoming.get(n.id)||[]).filter(([k])=>byId.get(k).kind==='test')
+ if(tests.length){
+  const block=make('details','')
+  block.append(make('summary','直接关联的测试 · '+tests.length+'（未执行）'))
+  for(const [key] of tests)block.append(hit(byId.get(key)))
+  d.append(block)
+ }
+ if(n.unresolved)d.append(make('p','该路由的处理方法尚未静态定位。'))
+ for(const [title,map] of [['下游关联',outgoing],['上游影响',incoming]]){
+  const rows=(map.get(n.id)||[]).filter(([key])=>map!==incoming||byId.get(key).kind!=='test')
+  d.append(make('h3',title+' · '+rows.length))
+  for(const [key,k] of rows)d.append(hit(byId.get(key),(rel[k]||k)+'　'))
+ }
+ d.append(make('h3','命令行查询 ID'),make('code',n.id))
+}
+function show(id){
+ const q=$('q').value.toLowerCase().trim(),kind=$('kind').value
+ items=indexed.filter(([n,s])=>(!kind||n.kind===kind)&&s.includes(q)).map(([n])=>n)
+ const max=Math.max(1,Math.ceil(items.length/size))
+ page=Math.max(0,Math.min(max-1,page))
+ $('prev').disabled=page===0;$('next').disabled=page+1===max
+ $('num').textContent=items.length+' 项 · '+(page+1)+' / '+max
+ const rows=items.slice(page*size,(page+1)*size)
+ $('items').replaceChildren(...rows.map(n=>{const b=hit(n);b.dataset.id=n.id;return b}))
+ focusNode(byId.get(id)||rows[0])
+}
+$('q').oninput=$('kind').onchange=()=>{page=0;show()}
+$('prev').onclick=()=>{page--;show()};$('next').onclick=()=>{page++;show()}
+$('reset').onclick=()=>{remember();$('q').value='';$('kind').value='';page=0;show()}
+$('back').onclick=()=>{const h=historyStack.pop();if(h){$('q').value=h[0];$('kind').value=h[1];page=h[2];show(h[3])}}
+
+const reviewedIds=new Set(nodes.filter(n=>n.review).map(n=>n.id))
+let graphLimit=5
+const NS='http://www.w3.org/2000/svg'
+function svg(tag,attrs,text){
+ const e=document.createElementNS(NS,tag)
+ for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v)
+ if(text!=null)e.textContent=text
+ return e
+}
+function short(s,max){
+ let width=0,res=''
+ for(const c of s){width+=c.charCodeAt(0)>255?2:1;if(width>max)return res+'…';res+=c}
+ return res
+}
+function draw(){
+ const n=byId.get(active),wrap=$('diagram')
+ wrap.replaceChildren()
+ if(!n){wrap.append(make('p','选择一个搜索结果查看关系。'));return}
+ const mode=$('edgeMode').value
+ const adjacency=map=>(map.get(active)||[]).filter(([id,k])=>
+   mode==='all'||(mode==='tests'?byId.get(id).kind==='test':mode==='table'?k==='table':k!=='table'&&byId.get(id).kind!=='test'))
+ const left=adjacency(incoming),right=adjacency(outgoing)
+ if(n.kind==='table'&&(mode==='all'||mode==='table')){
+  for(const r of relations){
+   if(!r.dst)continue
+   const k=r.evidence==='declared'?'fk':'guess'
+   if(r.src===active)right.push([r.dst,k])
+   if(r.dst===active)left.push([r.src,k])
+  }
+ }
+ const count=Math.max(1,Math.min(graphLimit,Math.max(left.length,right.length)))
+ const height=count*82+44,mid=36+(count-1)*41
+ const canvas=svg('svg',{viewBox:'0 0 960 '+height,role:'group','aria-label':'上游影响和下游关联'})
+ const defs=svg('defs',{}),marker=svg('marker',{id:'tip',markerWidth:8,markerHeight:8,refX:7,refY:4,orient:'auto'})
+ marker.append(svg('path',{d:'M0 0 L8 4 L0 8 Z',fill:'#729b98'}));defs.append(marker);canvas.append(defs)
+ const addLabel=(x,t)=>canvas.append(svg('text',{x:x,y:21,fill:'#526866','font-size':14,'font-weight':600},t))
+ addLabel(14,'上游影响  /  '+left.length)
+ addLabel(344,'当前符号')
+ addLabel(674,'下游关联  /  '+right.length)
+ const card=(x,y,item,kind,center)=>{
+  const g=svg('g',{transform:'translate('+x+' '+y+')'})
+  const badge=({guess:'推断关系',fk:'外键',...rel})[kind]||labels[item.kind]||item.kind
+  const text=center?'#fff':'#173f40'
+  const fill=center?'#155650':kind==='guess'?'#fffaea':item.kind==='test'?'#f0eeff':'#fff'
+  g.append(svg('title',{},item.id+' · '+item.line))
+  g.append(svg('rect',{rx:9,width:272,height:68,fill,stroke:center?'#155650':'#cee0dc'}))
+  g.append(svg('text',{x:12,y:18,fill:center?'#bce6d9':'#577675','font-size':12},badge+'  ·  L'+item.line+(reviewedIds.has(item.id)?'  ·  已有说明':'')))
+  g.append(svg('text',{x:12,y:39,fill:text,'font-size':14,'font-weight':600},short(item.name,30)))
+  g.append(svg('text',{x:12,y:57,fill:center?'#d3e9e7':'#617574','font-size':12},short(item.file.split('/').slice(-2).join('/'),36)))
+  if(!center){
+   g.setAttribute('class','branch')
+   g.setAttribute('role','button')
+   g.setAttribute('tabindex','0')
+   g.setAttribute('aria-label',badge+' '+item.name)
+   const go=()=>{remember();focusNode(item)}
+   g.onclick=go
+   g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}
+  }
+  canvas.append(g)
+ }
+ for(const [rows,from] of [[left,true],[right,false]]){
+  const visible=rows.slice(0,graphLimit)
+  visible.forEach(([id,k],i)=>{
+   const y=36+41*(count-visible.length)+i*82
+   const a=from?286:616,b=from?344:674
+   const y1=(from?y:mid)+34,y2=(from?mid:y)+34
+   canvas.append(svg('path',{d:'M'+a+' '+y1+' C'+(a+30)+' '+y1+' '+(b-30)+' '+y2+' '+b+' '+y2,stroke:'#729b98',fill:'none','stroke-width':1.4,'marker-end':'url(#tip)','stroke-dasharray':k==='guess'?'5 4':'none'}))
+   card(from?14:674,y,byId.get(id),k,false)
+  })
+ }
+ card(344,mid,n,'',true)
+ wrap.append(canvas)
+ if(!left.length&&!right.length)wrap.append(make('small','当前筛选下没有匹配的静态关系。'))
+ $('more').hidden=Math.max(left.length,right.length)<=5
+ $('more').textContent=graphLimit===5?'展开更多':'收起'
+}
+$('edgeMode').onchange=draw
+$('more').onclick=()=>{graphLimit=graphLimit===5?40:5;draw()}
+$('graphSwitch').onclick=()=>{
+ const show=$('diagram').hidden
+ $('diagram').hidden=!show
+ $('tools').hidden=!show
+ $('graphSwitch').textContent=show?'收起关系图':'显示关系图'
+}
+if(changes){
+ const s=changes.counts
+ const block=$('changes')
+ block.hidden=false
+ block.append(make('summary','Git 对比  /  '+changes.base.slice(0,10)+'　'+s.files+' 个文件　'+s.symbols+' 个符号　'+s.routes+' 条路由　'+s.tests+' 个测试候选'))
+ block.append(make('small','基线与扫描时的本地文件比较。各组展示前 10 条，完整列表见 changes.md 和 changes.json。未运行测试。'))
+ for(const [key,label] of [['symbols','变更符号'],['routes','影响入口'],['tests','相关测试'],['removed_tests','仅在旧版出现的测试（含改名）'],['unlocalized','未定位到符号的文件']]){
+  if(!changes[key].length)continue
+  block.append(make('h3',label))
+  const region=make('div','')
+  for(const r of changes[key]){
+   const n=byId.get(r.id)
+   if(n)region.append(hit(n))
+   else region.append(make('code',r.id||r))
+  }
+  block.append(region)
+ }
+}
+
+const reviewed=nodes.filter(n=>n.review)
+for(const n of reviewed.slice(0,12)){
+ const b=make('button',n.name);b.onclick=()=>{remember();focusNode(n)}
+ $('highlights').append(b)
+}
+if(stale.length)$('highlights').append(make('span',stale.length+' 份说明待复核'))
+show(reviewed[0]?.id)
+</script></body></html>
