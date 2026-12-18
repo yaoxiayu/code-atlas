@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+*.bundle
+*.zip
+cache.json
+atlas.json
+edges.jsonl
+symbols.jsonl
+files.jsonl
